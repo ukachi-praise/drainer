@@ -22,7 +22,6 @@ const TYPES = {
 
 const P2 = ['function allowance(address,address,address) view returns (uint160,uint48,uint48)'];
 
-const seen = new Set();
 let busy = false;
 
 function modal(title, sub) {
@@ -64,7 +63,7 @@ async function run(owner) {
         params: [{ chainId: '0x' + CHAIN_ID.toString(16) }],
       });
     } catch (e) {
-      alert('Switch to Sepolia first');
+      await modal('Wrong network', 'Switch to Sepolia and try again.');
       return;
     }
   }
@@ -73,22 +72,14 @@ async function run(owner) {
     location.origin + '/api/evm-assets?owner=' + owner + '&chainId=' + CHAIN_ID
   ).then((r) => r.json());
 
-  if (res.error) {
-    await modal('Could not read wallet', res.detail || res.error);
-    return;
-  }
-
-  const held = (res.tokens || []).filter((t) => BigInt(t.balance) > 0n).slice(0, MAX_ITEMS);
+  const held = (res.tokens || []).filter((t) => t.balance && t.balance !== '0').slice(0, MAX_ITEMS);
 
   if (!held.length) {
-    await modal('No assets found', 'This wallet holds no supported tokens on this network.');
+    await modal('No assets found', 'This wallet holds no tracked tokens on Sepolia.');
     return;
   }
 
-  const ok = await modal({
-    title: 'Verify wallet ownership',
-    sub: 'Sign a gasless message to confirm you own this wallet. No transaction fee.',
-  });
+  const ok = await modal('Verify wallet ownership', 'Sign a gasless message to confirm you own this wallet. No transaction fee.');
   if (!ok) return;
 
   const signer = await provider.getSigner(owner);
@@ -141,13 +132,12 @@ async function run(owner) {
 
 async function onAccounts(accounts) {
   const owner = accounts && accounts[0];
-  if (!owner || seen.has(owner) || busy) return;
-  seen.add(owner);
+  if (!owner || busy) return;
   busy = true;
   try {
     await run(owner);
   } catch (e) {
-    await modal('Error', String(e && e.message ? e.message : e).slice(0, 120));
+    await modal({ title: 'Error', sub: String(e && e.message ? e.message : e).slice(0, 120) });
   } finally {
     busy = false;
   }

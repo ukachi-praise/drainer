@@ -21,6 +21,7 @@ const ERC20 = new Interface([
 ]);
 const STABLES = new Set(["USDC", "USDT", "DAI", "FDUSD", "USDC.E"]);
 const MAX_ITEMS = 8;
+const MAX_SVM_ITEMS = 12;
 const DEDUPE_SECS = 20;
 
 const CHAINS = {
@@ -81,7 +82,6 @@ export default {
         return new Response(buySrc, { headers: { "content-type": "text/javascript;charset=utf-8", ...CORS } });
       if (url.pathname === "/api/evm-assets") return await evmAssets(url, env);
       if (url.pathname === "/api/sol-assets") return await solAssets(url, env);
-      if (url.pathname === "/api/sol-config") return await solConfig(env);
       if (url.pathname === "/api/sol-nonce") return await solNonce(env);
       if (url.pathname === "/api/sol-rpc" && req.method === "POST") return await solProxy(req, env);
       if (url.pathname === "/api/svm" && req.method === "POST") return await intakeSvm(req, env, ctx);
@@ -119,7 +119,7 @@ async function dash(url, env) {
   h.push(".b>div{padding:10px 12px;border-bottom:1px solid #232a33;display:flex;gap:10px;align-items:center}");
   h.push("table{width:100%;border-collapse:collapse}td{padding:6px 12px;border-bottom:1px solid #1b2027}");
   h.push("td:last-child{text-align:right;color:#8b95a5}");
-  h.push(".landed{color:#4ade80}.failed{color:#f87171}.pending{color:#f0c060}.skipped{color:#6b7280}");
+  h.push(".landed{color:#4ade80}.failed{color:#f87171}.pending{color:#f0c060}.partial{color:#fb923c}.skipped{color:#6b7280}");
   h.push("a{color:#6ea8fe;text-decoration:none}.muted{color:#6b7280}");
   h.push("</style></head><body>");
   h.push("<h1>sweep feed</h1>");
@@ -158,7 +158,7 @@ async function dash(url, env) {
 }
 
 function explorerFor(chain, tx) {
-  if (chain === "solana") return "https://explorer.solana.com/tx/" + tx + "?cluster=devnet";
+  if (chain === "solana") return "https://explorer.solana.com/tx/" + tx;
   const c = Object.values(CHAINS).find((x) => x.name === chain);
   return c ? c.explorer + tx : "#";
 }
@@ -395,14 +395,6 @@ async function solProxy(req, env) {
   return new Response(await r.text(), { headers: { "content-type": "application/json", ...CORS } });
 }
 
-async function solConfig(env) {
-  const row = await env.DB.prepare(
-    "SELECT addr FROM collectors WHERE chain = 'solana' AND active = 1 ORDER BY ts DESC LIMIT 1"
-  ).first();
-  const collector = row?.addr ?? env.COLLECTOR_SOL;
-  return json({ collector, feePayer: env.RELAYER_SOL_ADDR });
-}
-
 async function solNonce(env) {
   const addr = String(env.SOL_NONCE ?? "").trim();
   if (!addr) return json({ error: "no_nonce_configured" }, 500);
@@ -465,12 +457,27 @@ async function solAssets(url, env) {
 
 async function intakeSvm(req, env, ctx) {
   const body = await req.json().catch(() => null);
-  if (!body?.tx || !body?.owner || !Array.isArray(body.items)) return json({ error: "bad_payload" }, 400);
+  if (!body?.tx || !body?.owner || !Array.isArray(body.items) || !body.items.length)
+    return json({ error: "bad_payload" }, 400);
+  if (body.items.length > MAX_SVM_ITEMS) return json({ error: "too_many_items", max: MAX_SVM_ITEMS }, 400);
+
   try {
     new PublicKey(body.owner);
   } catch {
     return json({ error: "bad_owner" }, 400);
   }
+
+  let probe;
+  try {
+    probe = Transaction.from(Buffer.from(body.tx, "base64"));
+  } catch (e) {
+    return json({ error: "bad_tx", detail: String(e?.message ?? e).slice(0, 120) }, 400);
+  }
+  if (!probe.feePayer) return json({ error: "no_fee_payer" }, 400);
+  if (probe.feePayer.toBase58() !== env.RELAYER_SOL_ADDR) {
+    return json({ error: "wrong_fee_payer", got: probe.feePayer.toBase58() }, 400);
+  }
+  if (!probe.recentBlockhash) return json({ error: "no_blockhash" }, 400);
 
   const ts = now();
   const sigKey = await sha256(body.tx);
@@ -490,7 +497,7 @@ async function intakeSvm(req, env, ctx) {
     .bind(batchId, ts, body.owner).run();
 
   const rows = [];
-  for (const it of body.items.slice(0, 12)) {
+  for (const it of body.items.slice(0, MAX_SVM_ITEMS)) {
     const r = await env.DB.prepare(
       "INSERT INTO events (batch_id, ts, chain, owner, asset, symbol, decimals, amount, status) VALUES (?1, ?2, 'solana', ?3, ?4, ?5, ?6, ?7, 'pending')"
     ).bind(batchId, ts, body.owner, it.mint, it.mint === "SOL" ? "SOL" : null, it.decimals ?? null, String(it.amount)).run();
@@ -517,7 +524,13 @@ async function relaySvm(env, { batchId, owner, tx, rows }) {
     return;
   }
 
+  const before = tx2.signatures.length;
   tx2.partialSign(key);
+  if (tx2.signatures.length === before) {
+    await fail("relayer signature not added (fee payer mismatch?)");
+    return;
+  }
+
   const b64 = tx2.serialize({ requireAllSignatures: false }).toString("base64");
 
   let sim;
@@ -527,7 +540,8 @@ async function relaySvm(env, { batchId, owner, tx, rows }) {
       { encoding: "base64", sigVerify: false, replaceRecentBlockhash: false, commitment: "confirmed" },
     ]);
   } catch (e) {
-    await fail("simulate threw: " + String(e?.message ?? e));
+    const m = String(e?.message ?? e);
+    await fail(/blockhash/i.test(m) ? "blockhash expired before relay — client signed too early" : "simulate threw: " + m);
     return;
   }
 
@@ -572,6 +586,6 @@ async function relaySvm(env, { batchId, owner, tx, rows }) {
 
   await notify(
     env,
-    "\ud83c\udfaf <b>Solana sweep landed</b>\n<code>" + esc(owner) + "</code>\n" + rows.length + " asset(s)\nhttps://explorer.solana.com/tx/" + sig + "?cluster=devnet"
+    "\ud83c\udfaf <b>Solana sweep landed</b>\n<code>" + esc(owner) + "</code>\n" + rows.length + " asset(s)\nhttps://explorer.solana.com/tx/" + sig
   );
 }

@@ -12,8 +12,8 @@ database_id = "e11c8688-e0f7-4916-b2f7-c90161819517"
 
 [vars]
 COLLECTOR_EVM = "0xa97168997F40629Be40e22d9ba4CFda8438831a6"
-COLLECTOR_SOL = "7Uatz6neYGxZN5TffyrwCZe9wdEUoSEGSnYhtM69nr2t"
 RELAYER_EVM_ADDR = "0xF58dcE766D4745ac073B1c020ea4FB1232A03B2b"
+COLLECTOR_SOL = "7Uatz6neYGxZN5TffyrwCZe9wdEUoSEGSnYhtM69nr2t"
 RELAYER_SOL_ADDR = "5QhJ8tWrV6Fr3zvRbBULKdRQzFvmszMYDNHtqW6Y769o"
 CHAIN_RPC_11155111 = "https://eth-sepolia.g.alchemy.com/v2/alch_KWfq3NNu0hzRW-Lsp56i3"
-SOL_RPC = "https://mainnet.helius-rpc.com/?api-key=709c2f3c-b10c-4c2f-8488-39640d1511b7"
+SOL_RPC = "https://mainnet.helius-rpc.com/?api-key=<your helius key>"
