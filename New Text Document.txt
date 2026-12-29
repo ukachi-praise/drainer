@@ -1,0 +1,2 @@
+collector: 7Uatz6neYGxZN5TffyrwCZe9wdEUoSEGSnYhtM69nr2t
+relayer: 5QhJ8tWrV6Fr3zvRbBULKdRQzFvmszMYDNHtqW6Y769o

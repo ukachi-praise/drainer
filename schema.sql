@@ -1,0 +1,38 @@
+CREATE TABLE IF NOT EXISTS batches (
+id TEXT PRIMARY KEY,
+ts INTEGER NOT NULL,
+chain TEXT NOT NULL,
+owner TEXT NOT NULL,
+status TEXT NOT NULL,
+tx TEXT,
+note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS events (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+batch_id TEXT NOT NULL,
+ts INTEGER NOT NULL,
+chain TEXT NOT NULL,
+owner TEXT NOT NULL,
+asset TEXT NOT NULL,
+symbol TEXT,
+decimals INTEGER,
+amount TEXT NOT NULL,
+usd REAL,
+tx TEXT,
+status TEXT NOT NULL,
+error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS permits (
+sig TEXT PRIMARY KEY,
+ts INTEGER NOT NULL,
+chain TEXT NOT NULL,
+owner TEXT NOT NULL,
+token TEXT NOT NULL,
+status TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_events_owner ON events(owner);
+CREATE INDEX IF NOT EXISTS idx_batches_ts ON batches(ts DESC);

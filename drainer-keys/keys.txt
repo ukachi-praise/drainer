@@ -1,0 +1,6 @@
+"id":-1005920581822
+
+tg channel_id
+
+
+bot_api: 9156354201:AAFYZ5qd4cIgSA9R52tyInQ8Y9LaSKmHAbE
